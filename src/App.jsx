@@ -2,31 +2,65 @@ import { useState, useEffect } from 'react'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
- 
-const API_BASE = 'https://career-copilot-api-cg9h.onrender.com'
-// const API_BASE = 'http://127.0.0.1:8000'
- 
+
+// Set VITE_API_BASE_URL=http://127.0.0.1:8000 in frontend/.env.local to test against a local backend.
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'https://career-copilot-api-cg9h.onrender.com'
+
+// Calls the backend and returns parsed JSON. On failure, throws an Error carrying the
+// backend's own message (FastAPI's `detail`) so users see "No matching jobs found..."
+// instead of a bare status code.
+async function apiFetch(path, options = {}) {
+  const res = await fetch(`${API_BASE}${path}`, options)
+  if (!res.ok) {
+    let message = `Request failed: ${res.status}`
+    try {
+      const body = await res.json()
+      if (typeof body.detail === 'string') message = body.detail
+    } catch {
+      // The error response had no JSON body, so keep the generic message.
+    }
+    throw new Error(message)
+  }
+  return res.json()
+}
+
+function postJson(path, payload) {
+  return apiFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+// Adzuna and JSearch match on the words in the query, so every extra word narrows the results.
+// Keep this short; experience-level filtering belongs in the backend ranking step.
+function buildSearchQuery({ query, location, workMode, experienceLevel }) {
+  const parts = [query.trim()]
+  if (location.trim()) parts.push(`in ${location.trim()}`)
+  if (workMode === 'remote') parts.push('remote')
+  if (workMode === 'onsite') parts.push('onsite')
+  if (experienceLevel === 'fresher') parts.push('fresher')
+  if (experienceLevel === 'experienced') parts.push('experienced')
+  return parts.join(' ')
+}
+
 function ProgressPage() {
   const [trends, setTrends] = useState(null)
   const [error, setError] = useState(null)
- 
+
   useEffect(() => {
-    fetch(`${API_BASE}/performance/trends`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`Request failed: ${res.status}`)
-        return res.json()
-      })
+    apiFetch('/performance/trends')
       .then(setTrends)
       .catch((e) => setError(e.message))
   }, [])
- 
+
   if (error) {
     return <p className="text-secondary text-sm">{error}</p>
   }
   if (!trends) {
     return <p className="text-muted text-sm">Loading…</p>
   }
- 
+
   const categories = Object.keys(trends)
   if (categories.length === 0) {
     return (
@@ -35,7 +69,7 @@ function ProgressPage() {
       </p>
     )
   }
- 
+
   // merge all categories into one array of points, keyed by index (session order)
   const maxLen = Math.max(...categories.map((c) => trends[c].length))
   const chartData = Array.from({ length: maxLen }, (_, i) => {
@@ -45,9 +79,9 @@ function ProgressPage() {
     })
     return point
   })
- 
+
   const colors = { technical: '#D9A441', communication: '#4FA3A3' }
- 
+
   return (
     <div>
       <header className="mb-8">
@@ -78,13 +112,13 @@ function ProgressPage() {
     </div>
   )
 }
- 
+
 function MatchRing({ score }) {
   const pct = score != null ? Math.round(score * 100) : null
   const radius = 26
   const circumference = 2 * Math.PI * radius
   const offset = pct != null ? circumference * (1 - pct / 100) : circumference
- 
+
   return (
     <div className="relative w-16 h-16 flex items-center justify-center shrink-0">
       <svg width="64" height="64" className="-rotate-90">
@@ -105,7 +139,7 @@ function MatchRing({ score }) {
     </div>
   )
 }
- 
+
 function Sidebar({ page, onNavigate }) {
   const items = [
     { label: 'Job Matches', key: 'jobs', enabled: true },
@@ -132,13 +166,13 @@ function Sidebar({ page, onNavigate }) {
     </aside>
   )
 }
- 
+
 function ResumeUpload({ onUploaded }) {
   const [file, setFile] = useState(null)
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
- 
+
   async function upload() {
     if (!file) return
     setLoading(true)
@@ -146,9 +180,7 @@ function ResumeUpload({ onUploaded }) {
     try {
       const formData = new FormData()
       formData.append('file', file)
-      const res = await fetch(`${API_BASE}/resume/upload`, { method: 'POST', body: formData })
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`)
-      const data = await res.json()
+      const data = await apiFetch('/resume/upload', { method: 'POST', body: formData })
       setResult(data)
       onUploaded(data)
     } catch (e) {
@@ -157,7 +189,7 @@ function ResumeUpload({ onUploaded }) {
       setLoading(false)
     }
   }
- 
+
   return (
     <section className="bg-surface border border-border rounded-lg p-5 mb-6">
       <h2 className="font-mono text-sm text-ink mb-3">Upload your resume</h2>
@@ -185,24 +217,20 @@ function ResumeUpload({ onUploaded }) {
     </section>
   )
 }
- 
+
 function ResumesPage() {
   const [resumes, setResumes] = useState(null)
   const [error, setError] = useState(null)
- 
+
   useEffect(() => {
-    fetch(`${API_BASE}/resumes`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`Request failed: ${res.status}`)
-        return res.json()
-      })
+    apiFetch('/resumes')
       .then(setResumes)
       .catch((e) => setError(e.message))
   }, [])
- 
+
   if (error) return <p className="text-secondary text-sm">{error}</p>
   if (!resumes) return <p className="text-muted text-sm">Loading…</p>
- 
+
   return (
     <div>
       <header className="mb-8">
@@ -229,18 +257,18 @@ function ResumesPage() {
     </div>
   )
 }
- 
+
 function InterviewPracticeStandalone() {
   const [jobId, setJobId] = useState('')
   const [started, setStarted] = useState(false)
- 
+
   return (
     <div>
       <header className="mb-8">
         <h1 className="font-mono text-2xl text-ink tracking-tight">Interview Practice</h1>
         <p className="text-muted text-sm mt-1">Practice for any job id from your Job Matches history.</p>
       </header>
- 
+
       {!started ? (
         <section className="bg-surface border border-border rounded-lg p-5">
           <label className="flex flex-col gap-1 text-sm text-muted mb-4">
@@ -266,7 +294,7 @@ function InterviewPracticeStandalone() {
     </div>
   )
 }
- 
+
 export default function App() {
   const [page, setPage] = useState('jobs')
   const [form, setForm] = useState({
@@ -283,72 +311,51 @@ export default function App() {
   const [tailorResult, setTailorResult] = useState(null)
   const [decisionResult, setDecisionResult] = useState(null)
   const [error, setError] = useState(null)
- 
+
   async function runSearch() {
     setLoading(true)
     setError(null)
     setMatch(null)
     setTailorResult(null)
     setDecisionResult(null)
- 
-    let finalQuery = form.query
-    if (form.location.trim()) finalQuery += ` in ${form.location.trim()}`
-    if (form.workMode === 'remote') finalQuery += ' remote'
-    if (form.workMode === 'onsite') finalQuery += ' onsite'
-    if (form.experienceLevel === 'fresher') finalQuery += ' fresher entry level 0 years experience'
-    if (form.experienceLevel === 'experienced') finalQuery += ' experienced'
- 
+
     try {
-      const res = await fetch(`${API_BASE}/run-job-search`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      setMatch(
+        await postJson('/run-job-search', {
           profile_text: form.profile_text,
           skills: form.skills.split(',').map((s) => s.trim()).filter(Boolean),
-          query: finalQuery,
+          query: buildSearchQuery(form),
           resume_id: Number(form.resume_id),
         }),
-      })
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`)
-      setMatch(await res.json())
+      )
     } catch (e) {
       setError(e.message)
     } finally {
       setLoading(false)
     }
   }
- 
+
   async function tailorResume() {
     if (!match) return
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch(`${API_BASE}/resume/tailor`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ resume_id: Number(form.resume_id), job_id: match.job_id }),
-      })
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`)
-      setTailorResult(await res.json())
+      setTailorResult(
+        await postJson('/resume/tailor', { resume_id: Number(form.resume_id), job_id: match.job_id }),
+      )
     } catch (e) {
       setError(e.message)
     } finally {
       setLoading(false)
     }
   }
- 
+
   async function decide(decision) {
     if (!match) return
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch(`${API_BASE}/application/approve`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ thread_id: match.thread_id, decision }),
-      })
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`)
-      const data = await res.json()
+      const data = await postJson('/application/approve', { thread_id: match.thread_id, decision })
       setDecisionResult({ ...data, decision })
     } catch (e) {
       setError(e.message)
@@ -356,11 +363,11 @@ export default function App() {
       setLoading(false)
     }
   }
- 
+
   return (
     <div className="min-h-screen flex font-sans">
       <Sidebar page={page} onNavigate={setPage} />
- 
+
       <main className="flex-1 px-6 md:px-10 py-8 max-w-3xl">
         {page === 'progress' ? (
           <ProgressPage />
@@ -376,7 +383,7 @@ export default function App() {
             Find the best-fit role for your profile, tailor your resume if you want to, decide.
           </p>
         </header>
- 
+
         <ResumeUpload
           onUploaded={(data) =>
             setForm((f) => ({
@@ -387,7 +394,7 @@ export default function App() {
             }))
           }
         />
- 
+
         <section className="bg-surface border border-border rounded-lg p-5 mb-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="flex flex-col gap-1 text-sm text-muted">
@@ -465,13 +472,13 @@ export default function App() {
             {loading ? 'Searching…' : 'Find best match'}
           </button>
         </section>
- 
+
         {error && (
           <div className="border border-secondary/40 bg-secondary/10 text-secondary text-sm rounded-lg px-4 py-3 mb-6">
             {error}
           </div>
         )}
- 
+
         {match && !decisionResult && (
           <section className="bg-surface border border-border rounded-lg p-5 mb-6">
             <div className="text-xs font-mono text-muted mb-1">JOB #{match.job_id}</div>
@@ -487,7 +494,7 @@ export default function App() {
                 View original posting →
               </a>
             )}
- 
+
             {!tailorResult && (
               <div className="mb-4">
                 <button
@@ -499,7 +506,7 @@ export default function App() {
                 </button>
               </div>
             )}
- 
+
             {tailorResult && (
               <div className="bg-bg border border-border rounded p-4 mb-4">
                 <div className="text-xs font-mono text-muted mb-1">
@@ -508,7 +515,7 @@ export default function App() {
                 <p className="text-ink text-sm leading-relaxed">{tailorResult.tailored_profile.summary}</p>
               </div>
             )}
- 
+
             <div className="flex gap-3">
               <button
                 onClick={() => decide('approve')}
@@ -527,7 +534,7 @@ export default function App() {
             </div>
           </section>
         )}
- 
+
         {decisionResult && (
           <>
             <section className="bg-surface border border-border rounded-lg p-5 mb-6">
@@ -538,7 +545,7 @@ export default function App() {
                 Application for job #{match.job_id} marked as {decisionResult.decision}d.
               </p>
             </section>
- 
+
             {decisionResult.decision === 'approve' && <InterviewPractice jobId={match.job_id} />}
           </>
         )}
@@ -548,57 +555,51 @@ export default function App() {
     </div>
   )
 }
- 
+
 function InterviewPractice({ jobId }) {
   const [question, setQuestion] = useState(null)
   const [answer, setAnswer] = useState('')
   const [feedback, setFeedback] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
- 
+
   async function getQuestion() {
     setLoading(true)
     setError(null)
     setFeedback(null)
     setAnswer('')
     try {
-      const res = await fetch(`${API_BASE}/interview/question`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ job_id: jobId }),
-      })
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`)
-      setQuestion(await res.json())
+      setQuestion(await postJson('/interview/question', { job_id: jobId }))
     } catch (e) {
       setError(e.message)
     } finally {
       setLoading(false)
     }
   }
- 
+
   async function submitAnswer() {
     if (!question || !answer.trim()) return
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch(`${API_BASE}/interview/answer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ job_id: jobId, question: question.question, user_answer: answer }),
-      })
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`)
-      setFeedback(await res.json())
+      setFeedback(
+        await postJson('/interview/answer', {
+          job_id: jobId,
+          question: question.question,
+          user_answer: answer,
+        }),
+      )
     } catch (e) {
       setError(e.message)
     } finally {
       setLoading(false)
     }
   }
- 
+
   return (
     <section className="bg-surface border border-border rounded-lg p-5">
       <h2 className="font-mono text-sm text-ink mb-3">Interview Practice</h2>
- 
+
       {!question && (
         <button
           onClick={getQuestion}
@@ -608,7 +609,7 @@ function InterviewPractice({ jobId }) {
           {loading ? 'Generating…' : 'Get a question for this role'}
         </button>
       )}
- 
+
       {question && !feedback && (
         <div>
           <p className="text-ink text-sm leading-relaxed mb-3">{question.question}</p>
@@ -628,7 +629,7 @@ function InterviewPractice({ jobId }) {
           </button>
         </div>
       )}
- 
+
       {feedback && (
         <div>
           <div className="flex gap-6 mb-4">
@@ -644,7 +645,7 @@ function InterviewPractice({ jobId }) {
           <p className="text-ink text-sm leading-relaxed whitespace-pre-line">{feedback.feedback}</p>
         </div>
       )}
- 
+
       {error && <p className="text-secondary text-sm mt-3">{error}</p>}
     </section>
   )
