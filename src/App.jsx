@@ -33,14 +33,11 @@ function postJson(path, payload) {
 }
 
 // Adzuna and JSearch match on the words in the query, so every extra word narrows the results.
-// Keep this short; experience-level filtering belongs in the backend ranking step.
-function buildSearchQuery({ query, location, workMode, experienceLevel }) {
+// Location and experience level go to the backend as their own fields, not as extra query words.
+function buildSearchQuery({ query, workMode }) {
   const parts = [query.trim()]
-  if (location.trim()) parts.push(`in ${location.trim()}`)
   if (workMode === 'remote') parts.push('remote')
   if (workMode === 'onsite') parts.push('onsite')
-  if (experienceLevel === 'fresher') parts.push('fresher')
-  if (experienceLevel === 'experienced') parts.push('experienced')
   return parts.join(' ')
 }
 
@@ -326,6 +323,8 @@ export default function App() {
           skills: form.skills.split(',').map((s) => s.trim()).filter(Boolean),
           query: buildSearchQuery(form),
           resume_id: Number(form.resume_id),
+          location: form.location.trim(),
+          experience_level: form.experienceLevel,
         }),
       )
     } catch (e) {
