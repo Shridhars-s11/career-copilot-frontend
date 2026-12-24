@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
+import { SignIn, getToken, signOut } from './auth'
 
 // Set VITE_API_BASE_URL=http://127.0.0.1:8000 in frontend/.env.local to test against a local backend.
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'https://career-copilot-api-cg9h.onrender.com'
@@ -10,7 +11,11 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || 'https://career-copilot-ap
 // backend's own message (FastAPI's `detail`) so users see "No matching jobs found..."
 // instead of a bare status code.
 async function apiFetch(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, options)
+  const token = getToken()
+  const headers = { ...options.headers }
+  if (token) headers.Authorization = `Bearer ${token}`
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers })
+  if (res.status === 401 && token) signOut() // expired token: back to the sign-in screen
   if (!res.ok) {
     let message = `Request failed: ${res.status}`
     try {
@@ -160,6 +165,9 @@ function Sidebar({ page, onNavigate }) {
           </div>
         ))}
       </nav>
+        <button onClick={signOut} className="mt-8 px-3 text-sm text-muted hover:text-ink">
+          Sign out
+        </button>
     </aside>
   )
 }
@@ -298,7 +306,7 @@ export default function App() {
     profile_text: 'Fresher aspiring AI/ML engineer skilled in Python, PyTorch, LangChain, FastAPI, Docker, MySQL',
     skills: 'Python, PyTorch, LangChain, FastAPI, Docker, MySQL',
     query: 'python developer',
-    resume_id: 1,
+    resume_id: '',
     location: '',
     workMode: 'any',
     experienceLevel: 'fresher',
@@ -308,6 +316,8 @@ export default function App() {
   const [tailorResult, setTailorResult] = useState(null)
   const [decisionResult, setDecisionResult] = useState(null)
   const [error, setError] = useState(null)
+  const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
+  const handleSignedIn = useCallback(() => setSignedIn(true), [])
 
   async function runSearch() {
     setLoading(true)
@@ -363,6 +373,8 @@ export default function App() {
     }
   }
 
+  if (!signedIn) return <SignIn apiBase={API_BASE} onSignedIn={handleSignedIn} />
+
   return (
     <div className="min-h-screen flex font-sans">
       <Sidebar page={page} onNavigate={setPage} />
@@ -381,6 +393,9 @@ export default function App() {
           <p className="text-muted text-sm mt-1">
             Find the best-fit role for your profile, tailor your resume if you want to, decide.
           </p>
+          <a href="https://himalayas.app" target="_blank" rel="noopener noreferrer" className="text-muted text-xs underline">
+            Source: Himalayas
+          </a>
         </header>
 
         <ResumeUpload
@@ -465,7 +480,7 @@ export default function App() {
           </div>
           <button
             onClick={runSearch}
-            disabled={loading}
+            disabled={loading || !form.resume_id}
             className="mt-4 bg-accent text-bg font-mono text-sm px-4 py-2 rounded hover:opacity-90 disabled:opacity-50"
           >
             {loading ? 'Searching…' : 'Find best match'}
