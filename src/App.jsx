@@ -3,6 +3,8 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
 import { SignIn, getToken, signOut } from './auth'
+import ResumeView from './ResumeView'
+import ApplicationsPage from './ApplicationsPage'
 
 // Set VITE_API_BASE_URL=http://127.0.0.1:8000 in frontend/.env.local to test against a local backend.
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'https://career-copilot-api-cg9h.onrender.com'
@@ -145,6 +147,7 @@ function MatchRing({ score }) {
 function Sidebar({ page, onNavigate }) {
   const items = [
     { label: 'Job Matches', key: 'jobs', enabled: true },
+    { label: 'Applications', key: 'applications', enabled: true },
     { label: 'Resumes', key: 'resumes', enabled: true },
     { label: 'Interview Practice', key: 'interview', enabled: true },
     { label: 'Progress', key: 'progress', enabled: true },
@@ -225,6 +228,7 @@ function ResumeUpload({ onUploaded }) {
 
 function ResumesPage() {
   const [resumes, setResumes] = useState(null)
+  const [viewing, setViewing] = useState(null)
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -252,13 +256,22 @@ function ResumesPage() {
                 <div className="text-ink text-sm font-medium">{r.version_label}</div>
                 <div className="text-muted text-xs font-mono mt-1">id {r.id} &middot; {new Date(r.created_at).toLocaleString()}</div>
               </div>
-              {r.is_master && (
-                <span className="text-xs font-mono text-accent border border-accent/40 rounded px-2 py-1">MASTER</span>
-              )}
+              <div className="flex items-center gap-3">
+                {r.is_master && (
+                  <span className="text-xs font-mono text-accent border border-accent/40 rounded px-2 py-1">MASTER</span>
+                )}
+                <button
+                  onClick={() => setViewing(r.id)}
+                  className="border border-border text-ink font-mono text-xs px-3 py-1 rounded hover:border-accent"
+                >
+                  View
+                </button>
+              </div>
             </div>
           ))}
         </div>
       )}
+      {viewing && <ResumeView id={viewing} apiFetch={apiFetch} onClose={() => setViewing(null)} />}
     </div>
   )
 }
@@ -314,6 +327,7 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [match, setMatch] = useState(null) // { thread_id, job_id, job_title, company, apply_url, message }
   const [tailorResult, setTailorResult] = useState(null)
+  const [showTailored, setShowTailored] = useState(false)
   const [decisionResult, setDecisionResult] = useState(null)
   const [error, setError] = useState(null)
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
@@ -324,6 +338,7 @@ export default function App() {
     setError(null)
     setMatch(null)
     setTailorResult(null)
+    setShowTailored(false)
     setDecisionResult(null)
 
     try {
@@ -382,6 +397,8 @@ export default function App() {
       <main className="flex-1 px-6 md:px-10 py-8 max-w-3xl">
         {page === 'progress' ? (
           <ProgressPage />
+        ) : page === 'applications' ? (
+          <ApplicationsPage apiFetch={apiFetch} />
         ) : page === 'resumes' ? (
           <ResumesPage />
         ) : page === 'interview' ? (
@@ -526,7 +543,19 @@ export default function App() {
                 <div className="text-xs font-mono text-muted mb-1">
                   TAILORED RESUME — id {tailorResult.new_resume_id}
                 </div>
+                {tailorResult.tailored_profile.changes_made === false && (
+                  <p className="text-secondary text-sm mb-2">Your resume already fits this job, so nothing was changed.</p>
+                )}
                 <p className="text-ink text-sm leading-relaxed">{tailorResult.tailored_profile.summary}</p>
+                <button
+                  onClick={() => setShowTailored(true)}
+                  className="mt-3 border border-border text-ink font-mono text-xs px-3 py-1 rounded hover:border-accent"
+                >
+                  View and download
+                </button>
+                {showTailored && (
+                  <ResumeView id={tailorResult.new_resume_id} apiFetch={apiFetch} onClose={() => setShowTailored(false)} />
+                )}
               </div>
             )}
 
@@ -536,14 +565,14 @@ export default function App() {
                 disabled={loading}
                 className="bg-accent text-bg font-mono text-xs px-4 py-2 rounded hover:opacity-90 disabled:opacity-50"
               >
-                Approve
+                Save job
               </button>
               <button
                 onClick={() => decide('reject')}
                 disabled={loading}
                 className="border border-border text-muted font-mono text-xs px-4 py-2 rounded hover:text-ink hover:border-secondary disabled:opacity-50"
               >
-                Reject
+                Not interested
               </button>
             </div>
           </section>
@@ -553,10 +582,12 @@ export default function App() {
           <>
             <section className="bg-surface border border-border rounded-lg p-5 mb-6">
               <div className="font-mono text-sm text-accent mb-1">
-                {decisionResult.decision === 'approve' ? 'Approved' : 'Rejected'}
+                {decisionResult.decision === 'approve' ? 'Saved' : 'Not interested'}
               </div>
               <p className="text-muted text-sm">
-                Application for job #{match.job_id} marked as {decisionResult.decision}d.
+                {decisionResult.decision === 'approve'
+                  ? 'Find it under Applications. Apply on the company page, then mark it as applied.'
+                  : `Job #${match.job_id} is marked as not interested.`}
               </p>
             </section>
 
